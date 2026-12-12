@@ -70,6 +70,9 @@ pipeline = CleaningPipeline.from_json("cleaning_steps.json")
 new_clean = pipeline.apply(new_df)
 ```
 
+Saved pipelines preserve timestamp offsets, timedeltas and period frequencies
+when replaying learned fills. Date-like strings remain strings.
+
 ## In a scikit-learn workflow
 
 Cleaning decisions must be learned on the training split only — recomputing
