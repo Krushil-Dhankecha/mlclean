@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Save and replay learned timestamp, timedelta and period fills in cleaning pipelines.
+
 ## 0.2.0 — 2026-11-02
 
 - New check `disguised_missing`: sentinel values standing in for nulls —

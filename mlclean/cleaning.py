@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 STRATEGIES = ("audit_only", "safe", "balanced", "aggressive")
@@ -33,6 +34,14 @@ class CleaningStep:
             payload["columns"] = self.columns
         if self.params:
             payload["params"] = self.params
+            if self.step == "impute" and "values" in self.params:
+                values = {}
+                for column, value in self.params["values"].items():
+                    try:
+                        values[column] = _encode_fill(value)
+                    except TypeError as exc:
+                        raise TypeError(f"Cannot serialize fill for column {column!r}") from exc
+                payload["params"] = {**self.params, "values": values}
         return payload
 
 
@@ -54,8 +63,10 @@ class CleaningPipeline:
 
     @classmethod
     def from_json(cls, source: str | Path) -> CleaningPipeline:
-        path = Path(source)
-        text = path.read_text(encoding="utf-8") if path.exists() else str(source)
+        if isinstance(source, str) and source.lstrip().startswith("{"):
+            text = source
+        else:
+            text = Path(source).read_text(encoding="utf-8")
         data = json.loads(text)
         steps = [
             CleaningStep(
@@ -66,6 +77,11 @@ class CleaningPipeline:
             )
             for s in data["steps"]
         ]
+        for step in steps:
+            if step.step == "impute" and "values" in step.params:
+                step.params["values"] = {
+                    column: _decode_fill(value) for column, value in step.params["values"].items()
+                }
         return cls(steps=steps, version=data.get("version", "0.1.0"))
 
     def apply(
@@ -150,7 +166,37 @@ def _mode(series: pd.Series):
 
 def _json_scalar(value):
     """numpy scalars don't survive json.dumps; plain Python ones do."""
-    return value.item() if hasattr(value, "item") else value
+    if isinstance(value, np.datetime64):
+        return pd.Timestamp(value)
+    if isinstance(value, np.timedelta64):
+        return pd.Timedelta(value)
+    return value.item() if isinstance(value, np.generic) else value
+
+
+def _encode_fill(value):
+    value = _json_scalar(value)
+    if isinstance(value, pd.Timestamp):
+        zone = getattr(value.tz, "key", None) or getattr(value.tz, "zone", None)
+        return {"__mlclean__": "timestamp", "value": value.isoformat(), "zone": zone}
+    if isinstance(value, pd.Timedelta):
+        return {"__mlclean__": "timedelta", "value": str(value)}
+    if isinstance(value, pd.Period):
+        return {"__mlclean__": "period", "ordinal": value.ordinal, "freq": value.freqstr}
+    json.dumps(value)
+    return value
+
+
+def _decode_fill(value):
+    if not isinstance(value, dict):
+        return value
+    if value.get("__mlclean__") == "timestamp" and "zone" in value:
+        stamp = pd.Timestamp(value["value"])
+        return stamp.tz_convert(value["zone"]) if value["zone"] else stamp
+    if value.get("__mlclean__") == "timedelta" and "value" in value:
+        return pd.Timedelta(value["value"])
+    if value.get("__mlclean__") == "period" and "ordinal" in value:
+        return pd.Period(ordinal=value["ordinal"], freq=value["freq"])
+    return value
 
 
 def build_pipeline(report, strategy: str) -> CleaningPipeline:
