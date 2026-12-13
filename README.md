@@ -91,6 +91,11 @@ convention, it doesn't import the library.
 
 ## Checks (v0.1)
 
+`audit(df, id_columns=[...])` matches identifier names exactly. Unknown names
+produce a medium-severity `unknown_id_column` finding, and the rest of the audit
+continues. The CLI trims whitespace around names in a comma-separated list,
+such as `--id-columns "order_id, batch_id"`.
+
 | Check | What it catches |
 |---|---|
 | `target_leakage` | features with near-perfect association to the target |

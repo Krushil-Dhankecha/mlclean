@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 import pandas as pd
 
 from mlclean.checks import CHECKS
-from mlclean.issues import INFO, DataIssue, sort_issues
+from mlclean.issues import INFO, MEDIUM, DataIssue, sort_issues
 from mlclean.report import AuditReport
 
 
@@ -79,7 +79,8 @@ def audit(
             leakage checks.
         task: "classification" or "regression". Inferred from the target
             when omitted.
-        id_columns: Columns known to be record identifiers.
+        id_columns: Exact column names known to be record identifiers.
+            Unknown names are reported without stopping the audit.
         ignore_columns: Columns the checks should skip entirely.
         missing_threshold: Missing-rate at which a column is flagged
             high-severity (default 0.5).
@@ -105,6 +106,20 @@ def audit(
     )
 
     issues: list[DataIssue] = []
+    if ctx.id_columns:
+        available_columns = set(df.columns)
+        for column in dict.fromkeys(ctx.id_columns):
+            if column not in available_columns:
+                issues.append(
+                    DataIssue(
+                        check="unknown_id_column",
+                        severity=MEDIUM,
+                        columns=[column],
+                        message=f"Identifier column {column!r} is not in the DataFrame.",
+                        recommendation="Use the exact column name in id_columns.",
+                    )
+                )
+
     for name, check in _select_checks(checks, skip).items():
         try:
             issues.extend(check(df, ctx))
