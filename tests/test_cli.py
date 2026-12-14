@@ -1,3 +1,5 @@
+import json
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -62,3 +64,36 @@ def test_version_flag():
     with pytest.raises(SystemExit) as exc:
         main(["--version"])
     assert exc.value.code == 0
+
+
+@pytest.mark.parametrize("names", ["a, b", " a, , b, \t"])
+def test_cli_id_columns_strips_whitespace(tmp_path, names):
+    source = tmp_path / "shipments.csv"
+    source.write_text("a,b,units\nu1,v1,2\nu2,v2,2\nu3,v3,3\n", encoding="utf-8")
+    output = tmp_path / "report.json"
+
+    args = ["audit", str(source), "--id-columns", names, "--json", str(output)]
+    assert main(args) == 0
+
+    issues = json.loads(output.read_text(encoding="utf-8"))["issues"]
+    assert all(issue["check"] != "unknown_id_column" for issue in issues)
+    duplicate = next(
+        issue for issue in issues if issue["check"] == "duplicate_rows_ignoring_ids"
+    )
+    assert duplicate["columns"] == ["a", "b"]
+    assert duplicate["details"]["duplicates_ignoring_ids"] == 1
+
+
+def test_cli_id_columns_warns_and_writes_report(tmp_path, capsys):
+    source = tmp_path / "shipments.csv"
+    source.write_text("uid,units\nu1,2\nu1,2\nu2,3\n", encoding="utf-8")
+    output = tmp_path / "report.json"
+    args = ["audit", str(source), "--id-columns", "missing", "--json", str(output)]
+    assert main(args) == 0
+
+    issues = json.loads(output.read_text(encoding="utf-8"))["issues"]
+    by_check = {issue["check"]: issue for issue in issues}
+    assert by_check["unknown_id_column"]["severity"] == "medium"
+    assert by_check["unknown_id_column"]["columns"] == ["missing"]
+    assert by_check["duplicate_rows"]["details"]["duplicates"] == 1
+    assert "'missing'" in capsys.readouterr().out

@@ -48,7 +48,7 @@ def main(argv: list[str] | None = None) -> int:
         df,
         target=args.target,
         task=args.task,
-        id_columns=[c for c in args.id_columns.split(",") if c],
+        id_columns=[name for name in map(str.strip, args.id_columns.split(",")) if name],
     )
     report.show()
     if args.json:

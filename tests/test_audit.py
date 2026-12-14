@@ -92,3 +92,47 @@ def test_imbalance_flagged_for_rare_positive_class():
     )
     report = audit(df, target="y")
     assert "class_imbalance" in checks_found(report)
+
+
+@pytest.fixture
+def records_with_duplicate_ids():
+    return pd.DataFrame(
+        {"uid": ["u1", "u2", "u1", "u3"], "units": [2, 2, 2, 3]}
+    )
+
+
+@pytest.mark.parametrize("name", ["nosuchcol", " uid", "uid ", "UID"])
+def test_id_columns_unknown_name_is_reported(records_with_duplicate_ids, name):
+    baseline = audit(records_with_duplicate_ids)
+    report = audit(records_with_duplicate_ids, id_columns=[name])
+    warnings = [issue for issue in report.issues if issue.check == "unknown_id_column"]
+    assert len(warnings) == 1
+    assert warnings[0].columns == [name]
+    assert warnings[0].severity == "medium"
+    assert repr(name) in warnings[0].message
+    assert [issue for issue in report.issues if issue not in warnings] == baseline.issues
+    assert "duplicate_rows" in checks_found(report)
+    assert "duplicate_rows_ignoring_ids" not in checks_found(report)
+
+
+def test_id_columns_keeps_valid_names_with_an_unknown_name(records_with_duplicate_ids):
+    exact = audit(records_with_duplicate_ids, id_columns=["uid"])
+    mixed = audit(records_with_duplicate_ids, id_columns=["uid", "nosuchcol"])
+    assert "unknown_id_column" not in checks_found(exact)
+    assert "unknown_id_column" in checks_found(mixed)
+    assert [
+        issue for issue in mixed.issues if issue.check != "unknown_id_column"
+    ] == exact.issues
+    duplicate = next(
+        issue for issue in exact.issues if issue.check == "duplicate_rows_ignoring_ids"
+    )
+    assert duplicate.columns == ["uid"]
+    assert duplicate.details["duplicates_ignoring_ids"] == 2
+
+
+def test_id_columns_accepts_real_api_label_with_whitespace(records_with_duplicate_ids):
+    named = records_with_duplicate_ids.rename(columns={"uid": " uid"})
+    report = audit(named, id_columns=[" uid"])
+    assert "unknown_id_column" not in checks_found(report)
+    assert "duplicate_rows_ignoring_ids" in checks_found(report)
+    assert audit(named, id_columns=[]).issues == audit(named).issues
