@@ -11,6 +11,11 @@ if TYPE_CHECKING:
     from mlclean.report import AuditReport
 
 
+def _cell(text: str) -> str:
+    """Keep user data inside one Markdown table cell, even in code spans."""
+    return " ".join(text.splitlines()).replace("|", r"\|")
+
+
 def render_markdown(report: AuditReport, path: str | Path | None = None) -> str:
     s = report.summary()
     lines = [
@@ -30,10 +35,10 @@ def render_markdown(report: AuditReport, path: str | Path | None = None) -> str:
             "|---|---|---|---|",
         ]
         for issue in report.issues:
-            cols = ", ".join(f"`{c}`" for c in issue.columns) or "–"
+            cols = ", ".join(f"`{_cell(str(c))}`" for c in issue.columns) or "–"
             lines.append(
-                f"| {SEVERITY_LABEL[issue.severity]} | {issue.message} "
-                f"| {cols} | {issue.recommendation} |"
+                f"| {SEVERITY_LABEL[issue.severity]} | {_cell(issue.message)} "
+                f"| {cols} | {_cell(issue.recommendation)} |"
             )
     else:
         lines.append("No issues found.")
