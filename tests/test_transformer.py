@@ -138,3 +138,66 @@ def test_report_clean_still_learns_from_its_own_frame():
     assert not clean_df["age"].isna().any()
     impute = next(s for s in pipeline.steps if s.step == "impute")
     assert impute.params["values"]["age"] == 30.0
+
+
+@pytest.mark.parametrize("missing_count", [49, 50, 80])
+def test_balanced_imputes_missing_columns_at_any_rate(missing_count):
+    n = 100
+    df = pd.DataFrame(
+        {
+            "age": [30, 41, 22, 55, 38] * 20,
+            "last_login_days": np.resize([3.0, 11.0, 7.0, 2.0, 19.0], n),
+        }
+    )
+    df.loc[: missing_count - 1, "last_login_days"] = np.nan
+    y = pd.Series([0, 1, 0, 1, 1] * 20)
+
+    cleaner = MLCleaner()
+    out = cleaner.fit_transform(df, y)
+    assert not out.isna().any().any()
+    assert out["last_login_days_missing"].sum() == missing_count
+    assert (
+        out.loc[df["last_login_days"].isna(), "last_login_days"]
+        == df["last_login_days"].median()
+    ).all()
+
+    test = pd.DataFrame({"age": [21, 42], "last_login_days": [np.nan, 100.0]})
+    replayed = CleaningPipeline.from_json(cleaner.pipeline_.to_json()).apply(
+        test, include_row_steps=False
+    )
+    pd.testing.assert_frame_equal(replayed, cleaner.transform(test))
+    assert replayed.loc[0, "last_login_days"] == df["last_login_days"].median()
+    assert replayed["last_login_days_missing"].tolist() == [1, 0]
+
+
+def test_high_missing_strategy_preserves_safe_and_skips_aggressive_imputation():
+    df = pd.DataFrame(
+        {
+            "age": [30, 41, 22, 55, 38] * 20,
+            "last_login_days": [np.nan] * 80 + [3.0, 11.0, 7.0, 2.0, 19.0] * 4,
+            "plan": [None] * 80 + ["basic", "pro"] * 10,
+            "other": [np.nan] * 10 + [1.0, 2.0, 3.0] * 30,
+        }
+    )
+
+    safe = MLCleaner(strategy="safe")
+    out_safe = safe.fit_transform(df)
+    assert out_safe["last_login_days"].isna().sum() == 80
+    assert not any(s.step == "impute" for s in safe.pipeline_.steps)
+
+    balanced = MLCleaner()
+    out_balanced = balanced.fit_transform(df)
+    assert not out_balanced.isna().any().any()
+    assert out_balanced["plan_missing"].sum() == 80
+
+    aggressive = MLCleaner(strategy="aggressive")
+    out_aggressive = aggressive.fit_transform(df)
+    for column in ("last_login_days", "plan"):
+        assert column not in out_aggressive
+        assert f"{column}_missing" not in out_aggressive
+        assert not any(
+            s.step == "impute" and column in s.columns
+            for s in aggressive.pipeline_.steps
+        )
+    assert not out_aggressive.isna().any().any()
+    assert out_aggressive["other_missing"].sum() == 10

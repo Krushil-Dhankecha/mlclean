@@ -116,8 +116,9 @@ Never silently destructive — every change is a recorded step with a reason.
 
 - `audit_only` — report, change nothing (default mindset)
 - `safe` — strip whitespace, drop exact duplicates and constant columns, drop unlabeled rows
-- `balanced` — safe + drop id/leaky columns, impute moderate gaps (with missing indicators)
-- `aggressive` — balanced + drop very-high-missing and quasi-constant columns
+- `balanced` — safe + drop id/leaky columns, impute gaps (with missing indicators)
+- `aggressive` — like balanced, but drop very-high-missing columns instead of
+  imputing them, and drop quasi-constant columns
 
 ## CLI
 

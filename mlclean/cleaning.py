@@ -54,8 +54,11 @@ class CleaningPipeline:
 
     @classmethod
     def from_json(cls, source: str | Path) -> CleaningPipeline:
-        path = Path(source)
-        text = path.read_text(encoding="utf-8") if path.exists() else str(source)
+        if isinstance(source, str) and source.lstrip().startswith("{"):
+            text = source
+        else:
+            path = Path(source)
+            text = path.read_text(encoding="utf-8") if path.exists() else str(source)
         data = json.loads(text)
         steps = [
             CleaningStep(
@@ -193,7 +196,7 @@ def build_pipeline(report, strategy: str) -> CleaningPipeline:
     if strategy == "safe":
         return pipeline
 
-    # -- balanced tier: drop identifiers and leaky columns, impute moderate gaps
+    # -- balanced tier: drop identifiers and leaky columns, impute gaps
     id_cols = [c for i in issues_by_check.get("id_column", []) for c in i.columns]
     id_cols += [c for c in report.context.id_columns if c in report.df.columns]
     if id_cols:
@@ -211,8 +214,8 @@ def build_pipeline(report, strategy: str) -> CleaningPipeline:
     for issue in issues_by_check.get("missing_values", []):
         for column in issue.columns:
             rate = issue.details.get("rate", 0)
-            if strategy == "balanced" and rate >= report.context.missing_threshold:
-                continue  # left for aggressive
+            if strategy == "aggressive" and rate >= report.context.missing_threshold:
+                continue  # dropped by the aggressive tier below
             if pd.api.types.is_numeric_dtype(report.df[column]):
                 numeric_gaps.append(column)
             else:
