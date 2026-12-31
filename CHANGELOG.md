@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Fix balanced cleaning to impute high-missing columns and record missingness;
+  aggressive cleaning skips imputation for columns it drops due to missingness.
+- Allow replaying serialized pipelines directly from JSON strings.
+
 ## 0.2.0 — 2026-11-02
 
 - New check `disguised_missing`: sentinel values standing in for nulls —
